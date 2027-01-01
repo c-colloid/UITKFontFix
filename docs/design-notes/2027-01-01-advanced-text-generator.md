@@ -1,6 +1,6 @@
 # 設計ノート: Advanced Text Generator(ATG)上での要否と有効性
 
-- 日付: 2027-01-01 / ステータス: **採用・実装**(0.5.0 予定、未リリース)
+- 日付: 2027-01-01 / ステータス: **採用・実装**(0.5.0)
 - 実測: 2022.3.22f1 / 6000.3.31f1 / 6000.7.1f1(Linux、OpenGL Core のソフトウェア
   描画、Noto Sans CJK JP)。実際の `EditorWindow` を描画して画素を比較した。
   コードは `ci/probes/`、実行は `.github/workflows/text-generator-probe.yml`、結果は
