@@ -676,6 +676,30 @@ namespace Colloid.UitkFontFix.Tests
         }
 #endif
 
+#if UNITY_6000_7_OR_NEWER
+        private static bool HasNativeCopy(UnityEngine.TextCore.Text.FontAsset asset)
+        {
+            return (System.IntPtr)typeof(UnityEngine.TextCore.Text.FontAsset)
+                .GetField("m_NativeFontAsset", BindingFlags.Instance | BindingFlags.NonPublic)
+                .GetValue(asset) != System.IntPtr.Zero;
+        }
+
+        [Test]
+        public void WiredBoldFace_IsWarmedUp_AndTheBaseIsLeftOpenToWiring()
+        {
+            UnityEngine.TextCore.Text.FontAsset asset = FontFix.CjkUiFontAsset;
+            UnityEngine.TextCore.Text.FontAsset bold =
+                asset.fontWeightTable[7].regularTypeface;
+            Assert.IsNotNull(bold, "precondition: the Bold face is wired");
+
+            Assert.IsTrue(HasNativeCopy(bold),
+                "text jobs must not be the first to use the Bold face");
+            Assert.IsFalse(HasNativeCopy(asset),
+                "a consumer may still wire other faces before the first draw");
+            Assert.IsTrue(FontShims.WarmUpFace(bold), "the query API moved");
+        }
+#endif
+
         private static string ManyDistinctCharacters()
         {
             // Built from code points (sources stay ASCII): printable

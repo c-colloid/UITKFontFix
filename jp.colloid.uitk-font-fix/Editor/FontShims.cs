@@ -153,6 +153,45 @@ namespace Colloid.UitkFontFix
 
         // -- Advanced text generator -------------------------------------------
 
+        /// <summary>
+        /// Queries one glyph so that the face's native data is initialized
+        /// here, on the main thread. On 6000.7, several text jobs that are
+        /// the first to use a weight-table face together can leave it
+        /// drawing nothing for good. The query API (public, 6000.7) is
+        /// looked up by name; older editors lack it and do not show the
+        /// problem. Creates the asset's native copy, which fixes its
+        /// weight table: call it on a face, never on the base asset.
+        /// Returns whether the query ran; never throws.
+        /// </summary>
+        internal static bool WarmUpFace(UnityEngine.TextCore.Text.FontAsset face)
+        {
+            if (face == null)
+            {
+                return false;
+            }
+            try
+            {
+                System.Type type = typeof(UnityEngine.TextCore.Text.FontAsset);
+                MethodInfo index = type.GetMethod("TryGetGlyphIndex",
+                    new[] { typeof(uint), typeof(uint).MakeByRefType() });
+                MethodInfo metrics = type.GetMethod("TryGetGlyphMetrics",
+                    new[] { typeof(uint),
+                        typeof(UnityEngine.TextCore.GlyphMetrics).MakeByRefType() });
+                if (index == null || metrics == null)
+                {
+                    return false;
+                }
+                // A font without "A" leaves glyph 0, which every font has.
+                var query = new object[] { (uint)'A', 0u };
+                index.Invoke(face, query);
+                return (bool)metrics.Invoke(face, new object[] { query[1], null });
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        }
+
         private const BindingFlags AnyInstance =
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 

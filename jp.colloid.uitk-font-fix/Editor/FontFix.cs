@@ -968,6 +968,9 @@ namespace Colloid.UitkFontFix
                 if (table != null && table.Length > 7)
                 {
                     table[7].regularTypeface = boldAsset;
+                    // The base needs no warm-up, and getting one would
+                    // close its weight table to the consumer.
+                    FontShims.WarmUpFace(boldAsset);
                 }
             }
             catch (System.Exception)

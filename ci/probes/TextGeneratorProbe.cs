@@ -469,47 +469,39 @@ namespace Colloid.UitkFontFix.Probes
             return SceneLoadCase("D1_package", FontFix.CjkUiFontAsset);
         }
 
-        // Queries one glyph on the main thread (public API, 6000.7 only),
-        // so no text job is the first to touch the face.
-        private static bool WarmUp(FontAsset a)
-        {
-            MethodInfo index = typeof(FontAsset).GetMethod("TryGetGlyphIndex",
-                new[] { typeof(uint), typeof(uint).MakeByRefType() });
-            MethodInfo metrics = typeof(FontAsset).GetMethod("TryGetGlyphMetrics",
-                new[] { typeof(uint), typeof(UnityEngine.TextCore.GlyphMetrics).MakeByRefType() });
-            if (index == null || metrics == null) { return false; }
-            var args = new object[] { (uint)'A', 0u };
-            index.Invoke(a, args);
-            return (bool)metrics.Invoke(a, new object[] { args[1], null });
-        }
-
         /// <summary>
-        /// Counts windows with at least one blank row although the face is
-        /// healthy. Each cycle uses new Unity-only assets, whose first use
-        /// is by several text jobs at once.
+        /// Counts windows with at least one blank bold row. Each cycle uses
+        /// new assets, whose first use is by several text jobs at once.
         /// </summary>
-        private IEnumerator FirstUseStress(string id, FontStyle style, bool autoHeight, bool warm)
+        private IEnumerator FirstUseStress(string id, bool package, int cycles)
         {
-            const int Cycles = 150;
             const int Rows = 10;
-            int blankWindows = 0, blankRows = 0, warmed = 0;
+            int blankWindows = 0, blankRows = 0;
             Say("== " + id);
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            for (int n = 0; n < Cycles; n++)
+            for (int n = 0; n < cycles; n++)
             {
-                FontAsset regular = FontAsset.CreateFontAsset(Family, "Regular");
-                FontAsset bold = FontAsset.CreateFontAsset(Family, "Bold");
-                regular.hideFlags = bold.hideFlags = HideFlags.HideAndDontSave;
-                regular.fontWeightTable[7].regularTypeface = bold;
-                if (warm && WarmUp(bold) && WarmUp(regular)) { warmed++; }
+                FontAsset regular, bold = null;
+                if (package)
+                {
+                    FontFix.ResetCaches();
+                    regular = FontFix.CjkUiFontAsset;
+                }
+                else
+                {
+                    regular = FontAsset.CreateFontAsset(Family, "Regular");
+                    bold = FontAsset.CreateFontAsset(Family, "Bold");
+                    regular.hideFlags = bold.hideFlags = HideFlags.HideAndDontSave;
+                    regular.fontWeightTable[7].regularTypeface = bold;
+                }
                 Open(Rows + 1);
                 _window.rootVisualElement.style.unityFontDefinition =
                     new StyleFontDefinition(FontDefinition.FromSDFFont(regular));
                 for (int i = 0; i < Rows; i++)
                 {
                     Label label = Row("row", new Label(Ja), _window.rootVisualElement);
-                    label.style.unityFontStyleAndWeight = style;
-                    if (autoHeight)
+                    label.style.unityFontStyleAndWeight = FontStyle.Bold;
+                    if (i % 2 == 0)
                     {
                         label.style.height = StyleKeyword.Auto;
                         label.style.alignSelf = Align.FlexStart;
@@ -531,32 +523,25 @@ namespace Colloid.UitkFontFix.Probes
                 }
                 _window.Close();
                 _window = null;
-                UnityEngine.Object.DestroyImmediate(regular);
-                UnityEngine.Object.DestroyImmediate(bold);
+                if (!package)
+                {
+                    UnityEngine.Object.DestroyImmediate(regular);
+                    UnityEngine.Object.DestroyImmediate(bold);
+                }
             }
-            Say("  blank windows=" + blankWindows + "/" + Cycles + " blank rows=" + blankRows
-                + " warmed=" + warmed + " marker missing=" + _markerMissing
+            Say("  blank windows=" + blankWindows + "/" + cycles + " blank rows=" + blankRows
+                + " marker missing=" + _markerMissing
                 + " seconds=" + (clock.ElapsedMilliseconds / 1000));
             _logs.Clear();
+            if (package) { Assert.AreEqual(0, blankWindows, "bold text was blank"); }
         }
 
+        // Reports only: 6000.7.1f1 drew blank windows in about 4 percent.
         [UnityTest, Order(6)]
-        public IEnumerator S1_Bold() { return FirstUseStress("S1_bold", FontStyle.Bold, false, false); }
+        public IEnumerator S1_UnityOnly() { return FirstUseStress("S1_unity_only", false, 150); }
 
         [UnityTest, Order(6)]
-        public IEnumerator S2_BoldAutoHeight() { return FirstUseStress("S2_bold_auto", FontStyle.Bold, true, false); }
-
-        [UnityTest, Order(6)]
-        public IEnumerator S3_Regular() { return FirstUseStress("S3_regular", FontStyle.Normal, false, false); }
-
-        [UnityTest, Order(6)]
-        public IEnumerator S4_RegularAutoHeight() { return FirstUseStress("S4_regular_auto", FontStyle.Normal, true, false); }
-
-        [UnityTest, Order(6)]
-        public IEnumerator S5_BoldWarm() { return FirstUseStress("S5_bold_warm", FontStyle.Bold, false, true); }
-
-        [UnityTest, Order(6)]
-        public IEnumerator S6_BoldAutoHeightWarm() { return FirstUseStress("S6_bold_auto_warm", FontStyle.Bold, true, true); }
+        public IEnumerator S2_Package() { return FirstUseStress("S2_package", true, 400); }
 
         // Never drawn: a destroyed material throws in the renderer even
         // while the element is being removed.

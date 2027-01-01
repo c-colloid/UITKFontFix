@@ -749,7 +749,7 @@ Generator. Real windows were drawn and compared on 6000.3.31f1 and
 |---|---|
 | Protection against scene loads | Still needed: an unprotected `FontAsset` loses its atlas, the package's does not. |
 | In-place repair | Still needed. Cached text (links, selections, text fields) is released after a repair. |
-| Real Bold face | Works. If you wire `fontWeightTable` on a `FontAsset` of your own, do it **before its first draw**: later changes are ignored. |
+| Real Bold face | Works. If you wire `fontWeightTable` on a `FontAsset` of your own, do it **before its first draw**: later changes are ignored. On 6.7, a face wired that way can also draw nothing when several elements use it for the first time together; calling `TryGetGlyphMetrics` on it once beforehand avoids that. The package does this for its own Bold. |
 | `SanitizeDisplayText` | Not needed to avoid placeholder squares. It also strips U+FE0F, so U+26A0 is drawn in monochrome instead of color. |
 | "Patchy bold" CJK | Not reproduced on Linux, so undecided; `ApplyCjkUi` is safe to keep. |
 

@@ -12,6 +12,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   use the Advanced Text Generator. That generator keeps such text with
   its old atlas coordinates; the package now releases it on the editor
   update after a repair. Focus is kept. 2022.3 was not affected.
+- Bold text is no longer occasionally blank on Unity 6000.7. When
+  several bold elements were the first to use a wired Bold face
+  together, 6000.7.1f1 sometimes drew none of them, for as long as the
+  font lived (also without this package). The package now initializes
+  the face when it wires it.
 
 ### Changed
 
