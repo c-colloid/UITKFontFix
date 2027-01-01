@@ -604,6 +604,7 @@ allocates on the clean fast path, maps null to `string.Empty`.
 | `OsMonoFontNames` | Default OS mono candidates (Consolas, Menlo, DejaVu Sans Mono, Courier New). |
 | `CjkUiFontNames` | Default Latin+CJK chain (Yu Gothic UI > Yu Gothic > Meiryo UI > Meiryo > Noto Sans CJK JP > MS UI Gothic). |
 | `CjkUiStyleName` | `"Regular"`. |
+| `CjkUiBoldStyleName` | `"Bold"`. |
 
 Treat the arrays as read-only; customize through `FontFixSettings`.
 
@@ -641,7 +642,7 @@ consumer test assemblies (see Recipe 6).
 
 | Member | Behavior |
 | --- | --- |
-| `Open()` / **Window > UITK Font Fix > Diagnostics** | Read-only diagnostics window with *Re-probe* and *Copy report*; dogfoods the package's own composition (CJK root, mono report body). |
+| `Open()` / **Window > UITK Font Fix > Diagnostics** | Diagnostics window: a read-only report with *Re-probe* and *Copy report*, plus an *Edit configuration* foldout sharing the Project Settings form; dogfoods the package's own composition (CJK root, mono report body). |
 
 ## Verified behavior (why this design)
 
@@ -735,14 +736,13 @@ headless on Linux editors (CJK resolution depends on installed OS
 fonts, so it correctly reports "none resolved" on machines without a
 CJK candidate).
 
-All version-sensitive TextCore/UI Toolkit calls are concentrated in a
-single internal seam (`FontShims`). Verification against the
-UnityCsReference sources: `FontDefinition.FromSDFFont(FontAsset)`,
-`FontAsset.CreateFontAsset(family, style)`, `atlasPopulationMode` and
-`atlasTextures` are identical across the 2022.3, 2023.2 and 6000.0
-branches, so the package needs no version branching; if a future Unity
-version ever changes one of these APIs, the fix is contained to that
-one file.
+Beyond 2022.3 the package is **compile-checked only**: runtime, editor,
+test and sample sources compile against the editor assemblies of
+6000.3.31f1, 6000.7.1f1 and 7000.0.0b2, without version branching. The
+runtime behavior listed above has not been re-verified there.
+
+The TextCore/UI Toolkit calls most likely to change are concentrated in
+a single internal seam (`FontShims`) to keep a future fix small.
 
 ## Samples
 

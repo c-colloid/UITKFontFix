@@ -5,9 +5,10 @@ using UnityEngine.UIElements;
 namespace Colloid.UitkFontFix
 {
     /// <summary>
-    /// Read-only diagnostics window (Window > UITK Font Fix >
-    /// Diagnostics): shows which font candidates resolved, the CJK
-    /// atlas state and the known-trap checklist. Dogfoods the kit --
+    /// Diagnostics window (Window > UITK Font Fix > Diagnostics): a
+    /// read-only report of which font candidates resolved, the CJK
+    /// atlas state and the known-trap checklist, plus a foldout that
+    /// edits the configuration in place. Dogfoods the kit --
     /// the window root gets ApplyCjkUi when the system language wants
     /// it, and the report body gets ApplyMono.
     /// </summary>

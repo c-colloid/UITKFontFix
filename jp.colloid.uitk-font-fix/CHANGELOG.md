@@ -3,6 +3,28 @@
 All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.2] - 2027-01-01
+
+### Fixed
+
+- The package compiles again on Unity 6000.5 and newer (including the
+  6000.7 LTS), where `Object.GetInstanceID()` became a compile error.
+  Lifecycle bookkeeping is now keyed by reference identity, so no
+  version branching is needed.
+- Bold text recovers when only the wired Bold face was damaged. UI
+  Toolkit keys an element's cached text mesh by the element's own font
+  asset and material, which for bold text is the base asset: repairing
+  just the Bold face changed neither, so bold labels kept drawing mesh
+  data that pointed at the destroyed page. Repairing a face wired into
+  the base weight table now also swaps the base material (keeping its
+  atlas) and repaints the elements that use the base.
+
+### Documentation
+
+- The diagnostics window is no longer described as read-only (it has
+  had an *Edit configuration* foldout since 0.3.0), and the Unity
+  compatibility section states what was compiled and what was run.
+
 ## [0.4.1] - 2026-09-08
 
 ### Fixed

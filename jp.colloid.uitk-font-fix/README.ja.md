@@ -635,7 +635,7 @@ cjk-ui candidates:
 
 | メンバー | 動作 |
 | --- | --- |
-| `Open()` / **Window > UITK Font Fix > Diagnostics** | 読み取り専用の診断ウィンドウ。*Re-probe* と *Copy report* 付き。パッケージ自身の構成ルール(CJK ルート+モノスペースの本文)でドッグフーディングしています。 |
+| `Open()` / **Window > UITK Font Fix > Diagnostics** | 診断ウィンドウ。読み取り専用のレポート(*Re-probe* / *Copy report* 付き)に加え、Project Settings と同じフォームの *Edit configuration* 折りたたみを備えます。パッケージ自身の構成ルール(CJK ルート+モノスペースの本文)でドッグフーディングしています。 |
 
 ## 検証済みの挙動(この設計の根拠)
 
@@ -729,12 +729,14 @@ cjk-ui candidates:
 フォント依存なので、CJK 候補が無いマシンでは正しく「未解決」と
 報告されます)。
 
-バージョン依存になりうる TextCore / UI Toolkit の呼び出しは、内部の
-継ぎ目1ファイル(`FontShims`)に集約してあります。UnityCsReference の
-ソース照合では、`FontDefinition.FromSDFFont(FontAsset)`・
-`FontAsset.CreateFontAsset(family, style)`・`atlasPopulationMode`・
-`atlasTextures` は 2022.3 / 2023.2 / 6000.0 ブランチで同一でした。
-将来 Unity がどれかを変えたとしても、修正はこの1ファイルに収まります。
+2022.3 以外で確認しているのは**コンパイルのみ**です。ランタイム・
+エディタ・テスト・サンプルの各ソースが、6000.3.31f1 / 6000.7.1f1 /
+7000.0.0b2 のエディタアセンブリに対してバージョン分岐なしで
+コンパイルできます。上の一覧にある実行時の挙動は、これらの版では
+再検証していません。
+
+変わる可能性が高い TextCore / UI Toolkit の呼び出しは、将来の修正を
+小さく保つため、内部の継ぎ目1ファイル(`FontShims`)に集約しています。
 
 ## サンプル
 
