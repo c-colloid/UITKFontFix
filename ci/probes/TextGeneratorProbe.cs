@@ -536,7 +536,7 @@ namespace Colloid.UitkFontFix.Probes
             if (package) { Assert.AreEqual(0, blankWindows, "bold text was blank"); }
         }
 
-        // Reports only: 6000.7.1f1 drew blank windows in about 4 percent.
+        // Reports only: 6000.7.1f1 drew blank windows in 4 to 15 percent.
         [UnityTest, Order(6)]
         public IEnumerator S1_UnityOnly() { return FirstUseStress("S1_unity_only", false, 150); }
 
