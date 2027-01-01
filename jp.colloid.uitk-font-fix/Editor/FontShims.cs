@@ -1,3 +1,4 @@
+using System.Reflection;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -10,7 +11,9 @@ namespace Colloid.UitkFontFix
     /// UnityCsReference sources (2022.3, 2023.2 and 6000.0 branches):
     /// FontDefinition.FromSDFFont(FontAsset) and
     /// FontAsset.CreateFontAsset(family, style) are identical across
-    /// all of them, so no version branching is needed today.
+    /// all of them, so no version branching is needed today. The one
+    /// internal API used (ReleaseCachedText) is looked up by name and is
+    /// absent, and not needed, before 6000.3.
     /// </summary>
     internal static class FontShims
     {
@@ -140,6 +143,133 @@ namespace Colloid.UitkFontFix
             try
             {
                 asset.ClearFontAssetData(true);
+                return true;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        }
+
+        // -- Advanced text generator -------------------------------------------
+
+        /// <summary>
+        /// Queries one glyph so that the face's native data is initialized
+        /// here, on the main thread. On 6000.7, several text jobs that are
+        /// the first to use a weight-table face together can leave it
+        /// drawing nothing for good. The query API (public, 6000.7) is
+        /// looked up by name; older editors lack it and do not show the
+        /// problem. Creates the asset's native copy, which fixes its
+        /// weight table: call it on a face, never on the base asset.
+        /// Returns whether the query ran; never throws.
+        /// </summary>
+        internal static bool WarmUpFace(UnityEngine.TextCore.Text.FontAsset face)
+        {
+            if (face == null)
+            {
+                return false;
+            }
+            try
+            {
+                System.Type type = typeof(UnityEngine.TextCore.Text.FontAsset);
+                MethodInfo index = type.GetMethod("TryGetGlyphIndex",
+                    new[] { typeof(uint), typeof(uint).MakeByRefType() });
+                MethodInfo metrics = type.GetMethod("TryGetGlyphMetrics",
+                    new[] { typeof(uint),
+                        typeof(UnityEngine.TextCore.GlyphMetrics).MakeByRefType() });
+                if (index == null || metrics == null)
+                {
+                    return false;
+                }
+                // A font without "A" leaves glyph 0, which every font has.
+                var query = new object[] { (uint)'A', 0u };
+                index.Invoke(face, query);
+                return (bool)metrics.Invoke(face, new object[] { query[1], null });
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        }
+
+        private const BindingFlags AnyInstance =
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        private static bool _cachedTextProbed;
+        private static PropertyInfo _textHandle;
+        private static PropertyInfo _isTextCached;
+        private static MethodInfo _releaseText;
+
+        /// <summary>
+        /// True when this editor exposes the cached-text members. False on
+        /// 2022.3, whose generator notices a repair by itself.
+        /// </summary>
+        internal static bool CanReleaseCachedText
+        {
+            get
+            {
+                if (!_cachedTextProbed)
+                {
+                    _cachedTextProbed = true;
+                    ProbeCachedText();
+                }
+                return _releaseText != null;
+            }
+        }
+
+        private static void ProbeCachedText()
+        {
+            try
+            {
+                PropertyInfo handle = typeof(TextElement).GetProperty(
+                    "uitkTextHandle", AnyInstance);
+                if (handle == null)
+                {
+                    return;
+                }
+                System.Type type = handle.PropertyType;
+                PropertyInfo cached = type.GetProperty(
+                    "IsCachedPermanentATG", AnyInstance);
+                MethodInfo release = type.GetMethod(
+                    "RemoveFromPermanentCacheATG", AnyInstance, null,
+                    System.Type.EmptyTypes, null);
+                if (cached == null || release == null)
+                {
+                    return;
+                }
+                _textHandle = handle;
+                _isTextCached = cached;
+                _releaseText = release;
+            }
+            catch (System.Exception)
+            {
+                _releaseText = null;
+            }
+        }
+
+        /// <summary>
+        /// Drops the native text the advanced generator keeps for links,
+        /// selections and text fields. That text holds atlas coordinates
+        /// and is reused without recomputing them, so it must go once the
+        /// atlas is repacked; no public API does this (MarkDirtyText does
+        /// not). MUST NOT be called while a panel is drawing: text jobs
+        /// may still be reading the native data. Returns whether anything
+        /// was released; never throws.
+        /// </summary>
+        internal static bool ReleaseCachedText(TextElement element)
+        {
+            if (element == null || !CanReleaseCachedText)
+            {
+                return false;
+            }
+            try
+            {
+                object handle = _textHandle.GetValue(element);
+                if (handle == null || !(bool)_isTextCached.GetValue(handle))
+                {
+                    return false;
+                }
+                _releaseText.Invoke(handle, null);
                 return true;
             }
             catch (System.Exception)

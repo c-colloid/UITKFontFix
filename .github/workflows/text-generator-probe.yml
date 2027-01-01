@@ -1,0 +1,116 @@
+name: Text generator probe
+
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'ci/probes/**'
+      - '.github/workflows/text-generator-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: text-generator-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Probe (Unity ${{ matrix.unity }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { unity: 6000.7.1f1, image: base-4 }
+          - { unity: 6000.3.31f1, image: base-4 }
+          - { unity: 2022.3.22f1, image: base-3 }
+    container:
+      image: unityci/editor:ubuntu-${{ matrix.unity }}-${{ matrix.image }}
+      options: --shm-size=2g
+    env:
+      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+      LICENSING_CLIENT: /opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install fonts and a software display
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core xvfb xauth libgl1-mesa-dri libglx-mesa0
+          fc-cache -f
+          fc-list | grep -c "Noto Sans CJK JP"
+
+      - name: Prepare the project for this editor version
+        run: |
+          mkdir -p out
+          cp -r ci/probes ci/TestProject/Assets/Probes
+          if [ "${{ matrix.unity }}" != "2022.3.22f1" ]; then
+            rm -f ci/TestProject/Packages/packages-lock.json
+            sed -i 's/"com.unity.test-framework": "1.1.33"/"com.unity.test-framework": "1.4.5"/' ci/TestProject/Packages/manifest.json
+          fi
+
+      - name: Activate Unity license
+        run: |
+          "$LICENSING_CLIENT" --activate-all --include-personal \
+            --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD"
+
+      - name: Package EditMode tests
+        id: tests
+        continue-on-error: true
+        run: |
+          timeout 1500 /opt/unity/Editor/Unity -batchmode -nographics \
+            -projectPath ci/TestProject -runTests -testPlatform EditMode \
+            -assemblyNames Colloid.UitkFontFix.Editor.Tests \
+            -testResults "$GITHUB_WORKSPACE/out/tests.xml" \
+            -logFile "$GITHUB_WORKSPACE/out/tests.log"
+
+      - name: Probe with a display
+        id: draw
+        continue-on-error: true
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          export PROBE_OUT="$GITHUB_WORKSPACE/out/probe"
+          timeout 900 xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
+            /opt/unity/Editor/Unity -batchmode -force-glcore \
+            -projectPath ci/TestProject -runTests -testPlatform EditMode \
+            -assemblyNames Colloid.UitkFontFix.Probes \
+            -testResults "$GITHUB_WORKSPACE/out/probe.xml" \
+            -logFile "$GITHUB_WORKSPACE/out/probe.log"
+
+      - name: Return license seat
+        if: always()
+        run: |
+          "$LICENSING_CLIENT" --deactivate-all \
+            --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" || true
+
+      - name: Summarize
+        if: always()
+        run: |
+          for f in out/tests.xml out/probe.xml; do
+            echo "== $f"; [ -f "$f" ] && head -c 600 "$f" | grep -oE 'total="[0-9]+" passed="[0-9]+" failed="[0-9]+" inconclusive="[0-9]+" skipped="[0-9]+"' || echo "missing"
+          done
+          [ -f out/tests.xml ] && python3 - <<'PY' || true
+          import xml.etree.ElementTree as E
+          for c in E.parse('out/tests.xml').iter('test-case'):
+              if c.get('result') == 'Failed':
+                  print('FAILED', c.get('fullname'), '|', (c.findtext('failure/message') or '').strip()[:400])
+          PY
+          cat out/probe/probe.txt || { tail -60 out/probe.log; grep -m20 "error CS" out/*.log; } || true
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: probe-${{ matrix.unity }}
+          path: out
+
+      - name: Fail when either run failed
+        if: steps.tests.outcome != 'success' || steps.draw.outcome != 'success'
+        run: exit 1
