@@ -469,6 +469,106 @@ namespace Colloid.UitkFontFix.Probes
             return SceneLoadCase("D1_package", FontFix.CjkUiFontAsset);
         }
 
+        private static string NativePointer(FontAsset a)
+        {
+            FieldInfo f = typeof(FontAsset).GetField("m_NativeFontAsset", Any);
+            return f == null ? "n/a" : ((IntPtr)f.GetValue(a)).ToString("x");
+        }
+
+        /// <summary>
+        /// Counts windows whose bold text draws nothing although its face
+        /// is healthy, over many create/draw/destroy cycles. mode 0 uses
+        /// Unity APIs only, 1 the package, 2 the package plus a repair.
+        /// </summary>
+        private IEnumerator BoldStress(string id, int mode)
+        {
+            const int Cycles = 40;
+            int blank = 0;
+            var seen = new Dictionary<string, string>();
+            Say("== " + id);
+            for (int n = 0; n < Cycles; n++)
+            {
+                FontAsset regular, bold;
+                if (mode == 0)
+                {
+                    regular = FontAsset.CreateFontAsset(Family, "Regular");
+                    bold = FontAsset.CreateFontAsset(Family, "Bold");
+                    regular.hideFlags = bold.hideFlags = HideFlags.HideAndDontSave;
+                    regular.fontWeightTable[7].regularTypeface = bold;
+                }
+                else
+                {
+                    FontFix.ResetCaches();
+                    regular = FontFix.CjkUiFontAsset;
+                    bold = FontFix.GetCjkUiFontAsset("Bold");
+                }
+                Open(3);
+                _window.rootVisualElement.style.unityFontDefinition =
+                    new StyleFontDefinition(FontDefinition.FromSDFFont(regular));
+                Row("regular", new Label(Ja), _window.rootVisualElement);
+                Label label = Row("bold", new Label("<a href=\"https://example.com\">" + Ja + "</a>"),
+                    _window.rootVisualElement);
+                label.style.unityFontStyleAndWeight = FontStyle.Bold;
+                yield return Frames(_window, 3);
+                if (mode == 2)
+                {
+                    Damage(regular, true);
+                    Damage(bold, true);
+                    regular = FontFix.CjkUiFontAsset;
+                    yield return Frames(_window, 3);
+                }
+                string file = id + "_last";
+                Color32[] px = Capture(file);
+                long ink = Ink(px, 1);
+                string rp = NativePointer(regular), bp = NativePointer(bold);
+                string rOld, bOld;
+                seen.TryGetValue(rp, out rOld);
+                seen.TryGetValue(bp, out bOld);
+                if (ink == 0)
+                {
+                    blank++;
+                    string line = "  blank #" + n + " regular ink=" + Ink(px, 0)
+                        + " glyphs=" + regular.glyphTable.Count + "/" + bold.glyphTable.Count
+                        + " regular ptr was " + (rOld ?? "new") + ", bold ptr was " + (bOld ?? "new");
+                    File.Copy(Path.Combine(OutDir, file + ".png"),
+                        Path.Combine(OutDir, id + "_blank" + n + ".png"), true);
+                    MethodInfo update = typeof(FontAsset).GetMethod("UpdateWeightFallbacks",
+                        Any, null, Type.EmptyTypes, null);
+                    if (update != null)
+                    {
+                        update.Invoke(regular, null);
+                        label.text = Ja;
+                        label.MarkDirtyRepaint();
+                        yield return Frames(_window, 3);
+                        line += "; after UpdateWeightFallbacks ink=" + Ink(Capture(file), 1)
+                            + " bold glyphs=" + bold.glyphTable.Count;
+                    }
+                    Say(line);
+                }
+                seen[rp] = "regular";
+                seen[bp] = "bold";
+                _window.Close();
+                _window = null;
+                if (mode == 0)
+                {
+                    UnityEngine.Object.DestroyImmediate(regular);
+                    UnityEngine.Object.DestroyImmediate(bold);
+                }
+            }
+            Say("  blank=" + blank + "/" + Cycles + " distinct native pointers=" + seen.Count
+                + " marker missing=" + _markerMissing);
+            _logs.Clear();
+        }
+
+        [UnityTest, Order(6)]
+        public IEnumerator S0_UnityOnly() { return BoldStress("S0_unity_only", 0); }
+
+        [UnityTest, Order(6)]
+        public IEnumerator S1_Package() { return BoldStress("S1_package", 1); }
+
+        [UnityTest, Order(6)]
+        public IEnumerator S2_PackageRepair() { return BoldStress("S2_package_repair", 2); }
+
         // Never drawn: a destroyed material throws in the renderer even
         // while the element is being removed.
         [Test, Order(7)]
