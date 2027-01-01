@@ -490,6 +490,68 @@ namespace Colloid.UitkFontFix.Probes
             FlushLogs("F");
         }
 
+        // Drops the element's cached native text so the next draw rebuilds it.
+        private static bool ReleaseCachedText(VisualElement row)
+        {
+            TextElement text = row as TextElement ?? row.Query<TextElement>().Last();
+            PropertyInfo p = typeof(TextElement).GetProperty("uitkTextHandle", Any);
+            object handle = p != null ? p.GetValue(text) : null;
+            MethodInfo m = handle != null
+                ? handle.GetType().GetMethod("RemoveFromPermanentCache", Any, null, Type.EmptyTypes, null)
+                : null;
+            if (m == null) { return false; }
+            m.Invoke(handle, null);
+            text.MarkDirtyRepaint();
+            return true;
+        }
+
+        [UnityTest, Order(6)]
+        public IEnumerator G_ReleaseCachedText()
+        {
+            Say("== G releasing the cached text, two repairs in a row");
+            FontAsset asset = FontFix.CjkUiFontAsset;
+            Prewarm(asset);
+            string link = "<a href=\"https://example.com\">" + Ja + "</a>";
+            string[] names = { "link none", "link release", "field none", "field reinsert",
+                "field release", "focused field release" };
+            Open(names.Length + 1);
+            VisualElement root = _window.rootVisualElement;
+            FontFix.ApplyCjkUi(root);
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (i < 2) { Row(names[i], new Label(link), root); }
+                else { Row(names[i], new TextField { value = Ja }, root); }
+            }
+            yield return Frames(_window, 6);
+            _rows[5].Focus();
+            yield return Frames(_window, 6);
+            Color32[] before = Capture("G_0_before");
+            for (int round = 1; round <= 2; round++)
+            {
+                Damage(asset, true);
+                FontAsset same = FontFix.CjkUiFontAsset;
+                yield return Frames(_window, 3);
+                int at = root.IndexOf(_rows[3]);
+                _rows[3].RemoveFromHierarchy();
+                root.Insert(at, _rows[3]);
+                bool found = ReleaseCachedText(_rows[1]);
+                ReleaseCachedText(_rows[4]);
+                ReleaseCachedText(_rows[5]);
+                yield return Frames(_window, 6);
+                Color32[] after = Capture("G_" + round + "_after");
+                VisualElement focused = root.focusController != null
+                    ? root.focusController.focusedElement as VisualElement : null;
+                Say("  round " + round + " api found=" + found + " focus kept="
+                    + (focused != null && (focused == _rows[5] || _rows[5].Contains(focused))));
+                for (int i = 0; i < names.Length; i++)
+                {
+                    Say(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "  {0}: diff(before,after)={1:0.000}", names[i], Diff(before, after, i)));
+                }
+            }
+            FlushLogs("G");
+        }
+
         // Last: the destroyed asset can leave the renderer in a bad state.
         [UnityTest, Order(7)]
         public IEnumerator Z_SceneLoadRaw()
