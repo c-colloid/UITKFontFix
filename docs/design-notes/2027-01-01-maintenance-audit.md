@@ -70,6 +70,11 @@ README の「バージョン分岐不要」は 6000.0 までのシーム API 照
    生まれる」ことを断言するので、Unity 6 系で実行すれば失敗する見込み。多版テストを
    導入する際に版条件が要る。
 3. 2022.3 以外での**実行時**の挙動は未検証(下記はコンパイルのみ)。
+4. **6000.5 以降は UI Toolkit の既定テキスト生成器が Advanced(ATG)になる**
+   (`InitialStyle.gen.cs` の `unityTextGenerator` 初期値。6000.4 までは無い)。
+   本パッケージの罠一覧・修復設計(生成設定ハッシュ、ウェイトテーブル、ページ
+   破棄)は旧生成器のソースと実測に基づくので、ATG 上での要否と有効性は
+   改めて実証が要る。
 
 ## 5. 検証
 
@@ -85,4 +90,11 @@ README の「バージョン分岐不要」は 6000.0 までのシーム API 照
 
 残る警告はテスト内の `FontAsset.characterLookupTable`(CS0618)。
 
-EditMode テスト: CI(2022.3.22f1)で実行し、結果をここに追記する。
+EditMode テスト(CI、2022.3.22f1、コミット `43dea05`、
+[run 53186181673](https://github.com/c-colloid/UITKFontFix/actions/runs/53186181673)):
+**`total="138" passed="135" failed="0" inconclusive="0" skipped="3"`**。
+0.4.1 の 136 / 133 / 3 に対し、追加 2 件がどちらも実走して合格(新規スキップ無し)。
+
+未検証: 実パネル上で太字要素が再描画されること(ヘッドレスでは検証不可。
+`docs/verify/2026-09-08-scene-load-checklist.md` の手順 3 を Bold のページに対しても
+行う)、および `release` ジョブでの `checkout@v7`(main 反映時に初めて実走する)。
