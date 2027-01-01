@@ -477,10 +477,12 @@ namespace Colloid.UitkFontFix.Probes
 
         /// <summary>
         /// Counts windows whose bold text draws nothing although its face
-        /// is healthy, over many create/draw/destroy cycles. mode 0 uses
-        /// Unity APIs only, 1 the package, 2 the package plus a repair.
+        /// is healthy, over many create/draw/destroy cycles. prewarm adds
+        /// characters to both faces before the first draw; boldRows > 1
+        /// makes several text jobs use the bold face for the first time
+        /// together.
         /// </summary>
-        private IEnumerator BoldStress(string id, int mode)
+        private IEnumerator BoldStress(string id, bool package, bool prewarm, int boldRows)
         {
             const int Cycles = 40;
             int blank = 0;
@@ -489,7 +491,7 @@ namespace Colloid.UitkFontFix.Probes
             for (int n = 0; n < Cycles; n++)
             {
                 FontAsset regular, bold;
-                if (mode == 0)
+                if (!package)
                 {
                     regular = FontAsset.CreateFontAsset(Family, "Regular");
                     bold = FontAsset.CreateFontAsset(Family, "Bold");
@@ -502,21 +504,22 @@ namespace Colloid.UitkFontFix.Probes
                     regular = FontFix.CjkUiFontAsset;
                     bold = FontFix.GetCjkUiFontAsset("Bold");
                 }
-                Open(3);
+                if (prewarm)
+                {
+                    Prewarm(regular);
+                    Prewarm(bold);
+                }
+                Open(2 + boldRows);
                 _window.rootVisualElement.style.unityFontDefinition =
                     new StyleFontDefinition(FontDefinition.FromSDFFont(regular));
                 Row("regular", new Label(Ja), _window.rootVisualElement);
-                Label label = Row("bold", new Label("<a href=\"https://example.com\">" + Ja + "</a>"),
-                    _window.rootVisualElement);
-                label.style.unityFontStyleAndWeight = FontStyle.Bold;
-                yield return Frames(_window, 3);
-                if (mode == 2)
+                for (int b = 0; b < boldRows; b++)
                 {
-                    Damage(regular, true);
-                    Damage(bold, true);
-                    regular = FontFix.CjkUiFontAsset;
-                    yield return Frames(_window, 3);
+                    Row("bold", new Label(Ja), _window.rootVisualElement)
+                        .style.unityFontStyleAndWeight = FontStyle.Bold;
                 }
+                var label = (Label)_rows[1];
+                yield return Frames(_window, 3);
                 string file = id + "_last";
                 Color32[] px = Capture(file);
                 long ink = Ink(px, 1);
@@ -537,7 +540,7 @@ namespace Colloid.UitkFontFix.Probes
                     if (update != null)
                     {
                         update.Invoke(regular, null);
-                        label.text = Ja;
+                        label.text = Ja + " ";
                         label.MarkDirtyRepaint();
                         yield return Frames(_window, 3);
                         line += "; after UpdateWeightFallbacks ink=" + Ink(Capture(file), 1)
@@ -549,7 +552,7 @@ namespace Colloid.UitkFontFix.Probes
                 seen[bp] = "bold";
                 _window.Close();
                 _window = null;
-                if (mode == 0)
+                if (!package)
                 {
                     UnityEngine.Object.DestroyImmediate(regular);
                     UnityEngine.Object.DestroyImmediate(bold);
@@ -561,13 +564,19 @@ namespace Colloid.UitkFontFix.Probes
         }
 
         [UnityTest, Order(6)]
-        public IEnumerator S0_UnityOnly() { return BoldStress("S0_unity_only", 0); }
+        public IEnumerator S1_UnityOnly_ManyBold() { return BoldStress("S1_unity_many", false, false, 6); }
 
         [UnityTest, Order(6)]
-        public IEnumerator S1_Package() { return BoldStress("S1_package", 1); }
+        public IEnumerator S2_UnityOnly_Prewarm() { return BoldStress("S2_unity_prewarm", false, true, 1); }
 
         [UnityTest, Order(6)]
-        public IEnumerator S2_PackageRepair() { return BoldStress("S2_package_repair", 2); }
+        public IEnumerator S3_UnityOnly_Both() { return BoldStress("S3_unity_both", false, true, 6); }
+
+        [UnityTest, Order(6)]
+        public IEnumerator S4_Package_ManyBold() { return BoldStress("S4_package_many", true, false, 6); }
+
+        [UnityTest, Order(6)]
+        public IEnumerator S5_Package_Both() { return BoldStress("S5_package_both", true, true, 6); }
 
         // Never drawn: a destroyed material throws in the renderer even
         // while the element is being removed.
