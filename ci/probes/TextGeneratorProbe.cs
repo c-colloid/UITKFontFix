@@ -44,6 +44,7 @@ namespace Colloid.UitkFontFix.Probes
         private sealed class ProbeWindow : EditorWindow { }
 
         private ProbeWindow _window;
+        private static string _lastThrow;
         private readonly List<string> _names = new List<string>();
         private readonly List<VisualElement> _rows = new List<VisualElement>();
         private readonly Dictionary<string, int> _logs = new Dictionary<string, int>();
@@ -88,6 +89,7 @@ namespace Colloid.UitkFontFix.Probes
         public void SetUp()
         {
             LogAssert.ignoreFailingMessages = true;
+            _lastThrow = null;
             Application.logMessageReceived += OnLog;
             FontFixSettings.ResetToDefaults();
             FontFixSettings.CjkUiFontNames = new[] { Family };
@@ -166,7 +168,13 @@ namespace Colloid.UitkFontFix.Probes
                     Any | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
                 if (m != null)
                 {
-                    m.Invoke(view, null);
+                    try { m.Invoke(view, null); }
+                    catch (TargetInvocationException e)
+                    {
+                        string line = "draw threw " + e.InnerException.GetType().Name;
+                        if (line != _lastThrow) { Say("  " + line); }
+                        _lastThrow = line;
+                    }
                     return;
                 }
             }
@@ -304,6 +312,8 @@ namespace Colloid.UitkFontFix.Probes
             Row("regular", new Label(Ja), root);
             Row("bold", new Label(Ja), root).style.unityFontStyleAndWeight = FontStyle.Bold;
             Row("link", new Label("<a href=\"https://example.com\">" + Ja + "</a>"), root);
+            Row("bold-link", new Label("<a href=\"https://example.com\">" + Ja + "</a>"), root)
+                .style.unityFontStyleAndWeight = FontStyle.Bold;
             Row("selectable", new Label(Ja), root);
             MakeSelectable((Label)_rows[_rows.Count - 1]);
             var field = Row("textfield", new TextField { value = Ja }, root);
@@ -373,9 +383,9 @@ namespace Colloid.UitkFontFix.Probes
             FontAsset bold = FontFix.GetCjkUiFontAsset("Bold");
             Prewarm(baseAsset);
             Prewarm(bold);
-            Open(6);
+            Open(7);
             VisualElement content = BuildTextRows();
-            _rows[3].Focus();
+            _rows[4].Focus();
             yield return Frames(_window, 12);
             Color32[] before = Capture(id + "_1_before");
             DescribeRows("before");
@@ -393,7 +403,7 @@ namespace Colloid.UitkFontFix.Probes
             _rows.Clear();
             _names.Clear();
             BuildTextRows();
-            _rows[3].Focus();
+            _rows[4].Focus();
             yield return Frames(_window, 12);
             Color32[] fresh = Capture(id + "_3_fresh");
             for (int i = 0; i < _rows.Count; i++)
@@ -412,34 +422,81 @@ namespace Colloid.UitkFontFix.Probes
         [UnityTest, Order(3)]
         public IEnumerator C_RepairBoldOnly() { return RepairCase("C_repair_bold", false, true); }
 
-        [UnityTest, Order(4)]
-        public IEnumerator D_SceneLoad()
+        private IEnumerator SceneLoadCase(string id, FontAsset asset)
         {
-            Say("== D scene load, raw asset vs package asset");
+            Say("== " + id);
+            Open(2);
+            Label label = Row(id, new Label(Ja), _window.rootVisualElement);
+            label.style.unityFontDefinition =
+                new StyleFontDefinition(FontDefinition.FromSDFFont(asset));
+            yield return Frames(_window, 12);
+            long before = Ink(Capture(id + "_1_before"), 0);
+            Say("  before " + State(asset));
+            FlushLogs(id + " before");
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            Say("  loaded " + State(asset));
+            label.MarkDirtyRepaint();
+            yield return Frames(_window, 12);
+            Say("  ink before=" + before + " after=" + Ink(Capture(id + "_2_after"), 0));
+            FlushLogs(id + " after");
+        }
+
+        [UnityTest, Order(4)]
+        public IEnumerator D1_SceneLoadPackage()
+        {
+            return SceneLoadCase("D1_package", FontFix.CjkUiFontAsset);
+        }
+
+        [UnityTest, Order(6)]
+        public IEnumerator F_RepairRemedies()
+        {
+            Say("== F ways to refresh a link label after a base repair");
+            FontAsset asset = FontFix.CjkUiFontAsset;
+            Prewarm(asset);
+            string[] names = { "none", "MarkDirtyText", "reinsert", "letterSpacing", "generator", "text" };
+            Open(names.Length + 1);
+            VisualElement root = _window.rootVisualElement;
+            FontFix.ApplyCjkUi(root);
+            string link = "<a href=\"https://example.com\">" + Ja + "</a>";
+            foreach (string n in names) { Row(n, new Label(link), root); }
+            yield return Frames(_window, 12);
+            Color32[] before = Capture("F_1_before");
+            Damage(asset, true);
+            FontAsset same = FontFix.CjkUiFontAsset;
+            yield return Frames(_window, 3);
+            MethodInfo dirtyText = typeof(TextElement).GetMethod("MarkDirtyText", Any);
+            if (dirtyText != null) { dirtyText.Invoke(_rows[1], null); }
+            int at = root.IndexOf(_rows[2]);
+            _rows[2].RemoveFromHierarchy();
+            root.Insert(at, _rows[2]);
+            _rows[3].style.letterSpacing = 1f;
+#if UNITY_6000_0_OR_NEWER
+            _rows[4].style.unityTextGenerator = TextGeneratorType.Standard;
+#endif
+            ((Label)_rows[5]).text = link + " ";
+            yield return Frames(_window, 3);
+            _rows[3].style.letterSpacing = StyleKeyword.Null;
+#if UNITY_6000_0_OR_NEWER
+            _rows[4].style.unityTextGenerator = StyleKeyword.Null;
+#endif
+            ((Label)_rows[5]).text = link;
+            yield return Frames(_window, 6);
+            Color32[] after = Capture("F_2_after");
+            for (int i = 0; i < names.Length; i++)
+            {
+                Say(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "  {0}: diff(before,after)={1:0.000}", names[i], Diff(before, after, i)));
+            }
+            FlushLogs("F");
+        }
+
+        // Last: the destroyed asset can leave the renderer in a bad state.
+        [UnityTest, Order(7)]
+        public IEnumerator Z_SceneLoadRaw()
+        {
             FontAsset raw = FontAsset.CreateFontAsset(Family, "Regular");
             raw.hideFlags = HideFlags.HideAndDontSave;
-            Open(4);
-            VisualElement win = _window.rootVisualElement;
-            Row("raw", new Label(Ja), win).style.unityFontDefinition =
-                new StyleFontDefinition(FontDefinition.FromSDFFont(raw));
-            FontFix.ApplyCjkUi(Row("package", new Label(Ja), win));
-            yield return Frames(_window, 12);
-            Color32[] before = Capture("D_1_before");
-            Say("  before raw " + State(raw) + " | package " + State(FontFix.CjkUiFontAsset));
-            FlushLogs("D before");
-            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            Say("  loaded raw " + State(raw) + " | package " + State(FontFix.CjkUiFontAsset));
-            foreach (VisualElement r in _rows) { r.MarkDirtyRepaint(); }
-            yield return Frames(_window, 12);
-            Color32[] after = Capture("D_2_after");
-            for (int i = 0; i < _rows.Count; i++)
-            {
-                Say("  " + _names[i] + ": ink before=" + Ink(before, i) + " after=" + Ink(after, i));
-            }
-            FlushLogs("D after");
-            _window.Close();
-            _window = null;
-            UnityEngine.Object.DestroyImmediate(raw);
+            return SceneLoadCase("Z_raw", raw);
         }
 
         [UnityTest, Order(5)]
