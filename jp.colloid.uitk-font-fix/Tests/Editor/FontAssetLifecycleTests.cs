@@ -647,6 +647,9 @@ namespace Colloid.UitkFontFix.Tests
                 UnityEngine.TextCore.Text.FontAsset.CreateFontAsset(
                     _family.Family, _family.BaseStyle);
             var window = ScriptableObject.CreateInstance<TextWindow>();
+            // Without a graphics device the window logs errors but still
+            // gets the panel this test needs. TearDown restores the flag.
+            LogAssert.ignoreFailingMessages = true;
             try
             {
                 window.ShowPopup();

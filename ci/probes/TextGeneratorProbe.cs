@@ -444,7 +444,7 @@ namespace Colloid.UitkFontFix.Probes
         [UnityTest, Order(3)]
         public IEnumerator C_RepairBoldOnly() { return RepairCase("C_repair_bold", false, true); }
 
-        private IEnumerator SceneLoadCase(string id, FontAsset asset, bool drawAfter)
+        private IEnumerator SceneLoadCase(string id, FontAsset asset)
         {
             Say("== " + id);
             Open(2);
@@ -457,11 +457,6 @@ namespace Colloid.UitkFontFix.Probes
             FlushLogs(id + " before");
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             Say("  loaded " + State(asset));
-            if (!drawAfter)
-            {
-                label.RemoveFromHierarchy();
-                yield break;
-            }
             label.MarkDirtyRepaint();
             yield return Frames(_window, 12);
             Say("  ink before=" + before + " after=" + Ink(Capture(id + "_2_after"), 0));
@@ -471,16 +466,24 @@ namespace Colloid.UitkFontFix.Probes
         [UnityTest, Order(4)]
         public IEnumerator D1_SceneLoadPackage()
         {
-            return SceneLoadCase("D1_package", FontFix.CjkUiFontAsset, true);
+            return SceneLoadCase("D1_package", FontFix.CjkUiFontAsset);
         }
 
-        // Last, and not drawn again: the destroyed asset throws in the renderer.
-        [UnityTest, Order(7)]
-        public IEnumerator Z_SceneLoadRaw()
+        // Never drawn: a destroyed material throws in the renderer even
+        // while the element is being removed.
+        [Test, Order(7)]
+        public void Z_SceneLoadRaw()
         {
+            Say("== Z_raw");
             FontAsset raw = FontAsset.CreateFontAsset(Family, "Regular");
             raw.hideFlags = HideFlags.HideAndDontSave;
-            return SceneLoadCase("Z_raw", raw, false);
+            Prewarm(raw);
+            Say("  before " + State(raw));
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            Say("  loaded " + State(raw));
+            bool lost = raw.material == null && raw.atlasTextures[0] == null;
+            UnityEngine.Object.DestroyImmediate(raw);
+            Assert.IsTrue(lost, "an unprotected asset survived: the protection may be obsolete");
         }
 
         [UnityTest, Order(5)]
