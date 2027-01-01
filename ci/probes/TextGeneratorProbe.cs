@@ -17,9 +17,10 @@ namespace Colloid.UitkFontFix.Probes
 {
     /// <summary>
     /// Draws real editor windows and reports what each text generator
-    /// does with the package's assets. Reports only: findings are PROBE
-    /// log lines and PNG files, never assertion failures. Needs a
-    /// display (Xvfb is enough), so it is not part of the package tests.
+    /// does with the package's assets. Findings are PROBE log lines and
+    /// PNG files; only the repair cases assert, because text must look
+    /// the same after a repair. Needs a display (Xvfb is enough), so it
+    /// is not part of the package tests.
     /// </summary>
     public class TextGeneratorProbe
     {
@@ -45,6 +46,7 @@ namespace Colloid.UitkFontFix.Probes
 
         private ProbeWindow _window;
         private static string _lastThrow;
+        private bool _markerMissing;
         private readonly List<string> _names = new List<string>();
         private readonly List<VisualElement> _rows = new List<VisualElement>();
         private readonly Dictionary<string, int> _logs = new Dictionary<string, int>();
@@ -90,6 +92,7 @@ namespace Colloid.UitkFontFix.Probes
         {
             LogAssert.ignoreFailingMessages = true;
             _lastThrow = null;
+            _markerMissing = false;
             Application.logMessageReceived += OnLog;
             FontFixSettings.ResetToDefaults();
             FontFixSettings.CjkUiFontNames = new[] { Family };
@@ -212,7 +215,11 @@ namespace Colloid.UitkFontFix.Probes
                 tex.SetPixels32(px);
                 tex.Apply();
                 probe = px[(h - 6) * W + 5];
-                if (!(probe.r > 150 && probe.g < 90)) { Say("  WARNING marker not found in " + file); }
+                if (!(probe.r > 150 && probe.g < 90))
+                {
+                    _markerMissing = true;
+                    Say("  WARNING marker not found in " + file);
+                }
             }
             File.WriteAllBytes(Path.Combine(OutDir, file + ".png"), tex.EncodeToPNG());
             UnityEngine.Object.DestroyImmediate(tex);
@@ -391,13 +398,21 @@ namespace Colloid.UitkFontFix.Probes
             DescribeRows("before");
             FlushLogs(id + " before");
 
-            if (damageBase) { Damage(baseAsset, true); }
-            if (damageBold) { Damage(bold, true); }
-            bool same = ReferenceEquals(baseAsset, FontFix.CjkUiFontAsset);
-            Say("  repaired in place=" + same + " base " + State(baseAsset) + " | bold " + State(bold));
-            yield return Frames(_window, 12);
-            Color32[] after = Capture(id + "_2_after");
-            FlushLogs(id + " after");
+            Color32[] after = null;
+            bool same = true, focusKept = true;
+            for (int round = 1; round <= 2; round++)
+            {
+                if (damageBase) { Damage(baseAsset, true); }
+                if (damageBold) { Damage(bold, true); }
+                same &= ReferenceEquals(baseAsset, FontFix.CjkUiFontAsset);
+                Say("  repaired in place=" + same + " base " + State(baseAsset) + " | bold " + State(bold));
+                yield return Frames(_window, 12);
+                after = Capture(id + "_2_after_" + round);
+                focusKept &= content.focusController.focusedElement == _rows[4];
+                DescribeRows("after");
+                FlushLogs(id + " after");
+            }
+            Say("  focus kept=" + focusKept);
 
             content.RemoveFromHierarchy();
             _rows.Clear();
@@ -414,6 +429,13 @@ namespace Colloid.UitkFontFix.Probes
                     Diff(before, fresh, i), Diff(after, fresh, i)));
             }
             FlushLogs(id + " fresh");
+            if (_markerMissing) { Assert.Ignore("the window was not drawn on this editor"); }
+            Assert.IsTrue(same && focusKept);
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                Assert.Greater(Ink(after, i), 0, _names[i]);
+                Assert.Less(Diff(after, fresh, i), 0.01, _names[i]);
+            }
         }
 
         [UnityTest, Order(2)]
@@ -422,7 +444,7 @@ namespace Colloid.UitkFontFix.Probes
         [UnityTest, Order(3)]
         public IEnumerator C_RepairBoldOnly() { return RepairCase("C_repair_bold", false, true); }
 
-        private IEnumerator SceneLoadCase(string id, FontAsset asset)
+        private IEnumerator SceneLoadCase(string id, FontAsset asset, bool drawAfter)
         {
             Say("== " + id);
             Open(2);
@@ -435,6 +457,11 @@ namespace Colloid.UitkFontFix.Probes
             FlushLogs(id + " before");
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             Say("  loaded " + State(asset));
+            if (!drawAfter)
+            {
+                label.RemoveFromHierarchy();
+                yield break;
+            }
             label.MarkDirtyRepaint();
             yield return Frames(_window, 12);
             Say("  ink before=" + before + " after=" + Ink(Capture(id + "_2_after"), 0));
@@ -444,121 +471,16 @@ namespace Colloid.UitkFontFix.Probes
         [UnityTest, Order(4)]
         public IEnumerator D1_SceneLoadPackage()
         {
-            return SceneLoadCase("D1_package", FontFix.CjkUiFontAsset);
+            return SceneLoadCase("D1_package", FontFix.CjkUiFontAsset, true);
         }
 
-        [UnityTest, Order(6)]
-        public IEnumerator F_RepairRemedies()
-        {
-            Say("== F ways to refresh a link label after a base repair");
-            FontAsset asset = FontFix.CjkUiFontAsset;
-            Prewarm(asset);
-            string[] names = { "none", "MarkDirtyText", "reinsert", "letterSpacing", "generator", "text" };
-            Open(names.Length + 1);
-            VisualElement root = _window.rootVisualElement;
-            FontFix.ApplyCjkUi(root);
-            string link = "<a href=\"https://example.com\">" + Ja + "</a>";
-            foreach (string n in names) { Row(n, new Label(link), root); }
-            yield return Frames(_window, 12);
-            Color32[] before = Capture("F_1_before");
-            Damage(asset, true);
-            FontAsset same = FontFix.CjkUiFontAsset;
-            yield return Frames(_window, 3);
-            MethodInfo dirtyText = typeof(TextElement).GetMethod("MarkDirtyText", Any);
-            if (dirtyText != null) { dirtyText.Invoke(_rows[1], null); }
-            int at = root.IndexOf(_rows[2]);
-            _rows[2].RemoveFromHierarchy();
-            root.Insert(at, _rows[2]);
-            _rows[3].style.letterSpacing = 1f;
-#if UNITY_6000_0_OR_NEWER
-            _rows[4].style.unityTextGenerator = TextGeneratorType.Standard;
-#endif
-            ((Label)_rows[5]).text = link + " ";
-            yield return Frames(_window, 3);
-            _rows[3].style.letterSpacing = StyleKeyword.Null;
-#if UNITY_6000_0_OR_NEWER
-            _rows[4].style.unityTextGenerator = StyleKeyword.Null;
-#endif
-            ((Label)_rows[5]).text = link;
-            yield return Frames(_window, 6);
-            Color32[] after = Capture("F_2_after");
-            for (int i = 0; i < names.Length; i++)
-            {
-                Say(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "  {0}: diff(before,after)={1:0.000}", names[i], Diff(before, after, i)));
-            }
-            FlushLogs("F");
-        }
-
-        // Drops the element's cached native text so the next draw rebuilds it.
-        private static bool ReleaseCachedText(VisualElement row)
-        {
-            TextElement text = row as TextElement ?? row.Query<TextElement>().Last();
-            PropertyInfo p = typeof(TextElement).GetProperty("uitkTextHandle", Any);
-            object handle = p != null ? p.GetValue(text) : null;
-            MethodInfo m = handle != null
-                ? handle.GetType().GetMethod("RemoveFromPermanentCache", Any, null, Type.EmptyTypes, null)
-                : null;
-            if (m == null) { return false; }
-            m.Invoke(handle, null);
-            text.MarkDirtyRepaint();
-            return true;
-        }
-
-        [UnityTest, Order(6)]
-        public IEnumerator G_ReleaseCachedText()
-        {
-            Say("== G releasing the cached text, two repairs in a row");
-            FontAsset asset = FontFix.CjkUiFontAsset;
-            Prewarm(asset);
-            string link = "<a href=\"https://example.com\">" + Ja + "</a>";
-            string[] names = { "link none", "link release", "field none", "field reinsert",
-                "field release", "focused field release" };
-            Open(names.Length + 1);
-            VisualElement root = _window.rootVisualElement;
-            FontFix.ApplyCjkUi(root);
-            for (int i = 0; i < names.Length; i++)
-            {
-                if (i < 2) { Row(names[i], new Label(link), root); }
-                else { Row(names[i], new TextField { value = Ja }, root); }
-            }
-            yield return Frames(_window, 6);
-            _rows[5].Focus();
-            yield return Frames(_window, 6);
-            Color32[] before = Capture("G_0_before");
-            for (int round = 1; round <= 2; round++)
-            {
-                Damage(asset, true);
-                FontAsset same = FontFix.CjkUiFontAsset;
-                yield return Frames(_window, 3);
-                int at = root.IndexOf(_rows[3]);
-                _rows[3].RemoveFromHierarchy();
-                root.Insert(at, _rows[3]);
-                bool found = ReleaseCachedText(_rows[1]);
-                ReleaseCachedText(_rows[4]);
-                ReleaseCachedText(_rows[5]);
-                yield return Frames(_window, 6);
-                Color32[] after = Capture("G_" + round + "_after");
-                VisualElement focused = root.focusController != null
-                    ? root.focusController.focusedElement as VisualElement : null;
-                Say("  round " + round + " api found=" + found + " focus kept="
-                    + (focused != null && (focused == _rows[5] || _rows[5].Contains(focused))));
-                for (int i = 0; i < names.Length; i++)
-                {
-                    Say(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "  {0}: diff(before,after)={1:0.000}", names[i], Diff(before, after, i)));
-                }
-            }
-            FlushLogs("G");
-        }
-
-        // Last: the destroyed asset can leave the renderer in a bad state.
+        // Last, and not drawn again: the destroyed asset throws in the renderer.
         [UnityTest, Order(7)]
         public IEnumerator Z_SceneLoadRaw()
         {
             FontAsset raw = FontAsset.CreateFontAsset(Family, "Regular");
             raw.hideFlags = HideFlags.HideAndDontSave;
-            return SceneLoadCase("Z_raw", raw);
+            return SceneLoadCase("Z_raw", raw, false);
         }
 
         [UnityTest, Order(5)]

@@ -9,10 +9,19 @@ on:
 
 jobs:
   test:
-    name: EditMode tests (Unity 2022.3.22f1)
+    name: EditMode tests (Unity ${{ matrix.unity }})
     runs-on: ubuntu-latest
+    # ライセンスのシートを共有するため直列で実行する
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { unity: 2022.3.22f1, image: base-3, test-framework: 1.1.33 }
+          - { unity: 6000.3.31f1, image: base-4, test-framework: 1.4.5 }
     container:
-      image: unityci/editor:ubuntu-2022.3.22f1-base-3
+      image: unityci/editor:ubuntu-${{ matrix.unity }}-${{ matrix.image }}
+      options: --shm-size=2g
     permissions:
       contents: read
     env:
@@ -23,13 +32,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Match the test framework to this editor version
+        if: matrix.test-framework != '1.1.33'
+        run: |
+          rm -f ci/TestProject/Packages/packages-lock.json
+          sed -i 's/"com.unity.test-framework": "1.1.33"/"com.unity.test-framework": "${{ matrix.test-framework }}"/' ci/TestProject/Packages/manifest.json
+          grep -q '"${{ matrix.test-framework }}"' ci/TestProject/Packages/manifest.json
+
       - name: Cache Library
         uses: actions/cache@v5
         with:
           path: ci/TestProject/Library
-          key: Library-2022.3.22f1-${{ hashFiles('jp.colloid.uitk-font-fix/**/*.asmdef', 'ci/TestProject/Packages/manifest.json') }}
+          key: Library-${{ matrix.unity }}-${{ hashFiles('jp.colloid.uitk-font-fix/**/*.asmdef', 'ci/TestProject/Packages/manifest.json') }}
           restore-keys: |
-            Library-2022.3.22f1-
+            Library-${{ matrix.unity }}-
 
       - name: Activate Unity license (personal seat via credentials)
         run: |
@@ -70,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-results
+          name: test-results-${{ matrix.unity }}
           path: test-results
 
   release:

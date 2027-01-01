@@ -324,6 +324,11 @@ replacement, so selector-bearing kanji do not grow a stray asterisk.
 The granular operations live on `TextSanitizer` if you need them
 individually.
 
+On Unity 6.3 and newer the squares do not appear, and stripping U+FE0F
+turns color symbols monochrome; see
+[Unity version compatibility](#unity-version-compatibility) before
+sanitizing there.
+
 ```csharp
 using Colloid.UitkFontFix;
 using UnityEngine.UIElements;
@@ -731,15 +736,24 @@ non-obvious design choice above traces back to one of them.
 ## Unity version compatibility
 
 The primary target is **Unity 2022.3 LTS** -- every item above was
-verified there. The package also compiles and passes its EditMode suite
-headless on Linux editors (CJK resolution depends on installed OS
+verified there. The EditMode suite also runs headless on Linux in CI,
+on 2022.3.22f1 and 6000.3.31f1 (CJK resolution depends on installed OS
 fonts, so it correctly reports "none resolved" on machines without a
 CJK candidate).
 
-Beyond 2022.3 the package is **compile-checked only**: runtime, editor,
-test and sample sources compile against the editor assemblies of
-6000.3.31f1, 6000.7.1f1 and 7000.0.0b2, without version branching. The
-runtime behavior listed above has not been re-verified there.
+From 6000.3 on, editor windows draw text with the Advanced Text
+Generator. Real windows were drawn and compared on 6000.3.31f1 and
+6000.7.1f1 (Linux, Noto Sans CJK JP; Windows has not been re-verified):
+
+| Item | On Unity 6.3 / 6.7 |
+|---|---|
+| Protection against scene loads | Still needed: an unprotected `FontAsset` loses its atlas, the package's does not. |
+| In-place repair | Still needed. Cached text (links, selections, text fields) is released after a repair. |
+| Real Bold face | Works. If you wire `fontWeightTable` on a `FontAsset` of your own, do it **before its first draw**: later changes are ignored. |
+| `SanitizeDisplayText` | Not needed to avoid placeholder squares. It also strips U+FE0F, so U+26A0 is drawn in monochrome instead of color. |
+| "Patchy bold" CJK | Not reproduced on Linux, so undecided; `ApplyCjkUi` is safe to keep. |
+
+7000.0.0b2 was compile-checked only, with 0.4.2.
 
 The TextCore/UI Toolkit calls most likely to change are concentrated in
 a single internal seam (`FontShims`) to keep a future fix small.

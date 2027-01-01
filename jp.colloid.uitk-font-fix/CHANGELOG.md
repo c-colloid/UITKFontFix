@@ -3,6 +3,25 @@
 All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Links, selected text and text fields no longer turn into fragments
+  after an atlas repair on Unity 6000.3 and newer, where editor windows
+  use the Advanced Text Generator. That generator keeps such text with
+  its old atlas coordinates; the package now releases it on the editor
+  update after a repair. Focus is kept. 2022.3 was not affected.
+
+### Changed
+
+- CI also runs the EditMode suite on Unity 6000.3 LTS.
+
+### Documentation
+
+- The Unity compatibility section states what was measured on Unity 6
+  and which workarounds are still needed there.
+
 ## [0.4.2] - 2027-01-01
 
 ### Fixed

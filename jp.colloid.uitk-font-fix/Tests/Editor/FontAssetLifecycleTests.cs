@@ -1,6 +1,9 @@
+using System.Reflection;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.UIElements;
 
 namespace Colloid.UitkFontFix.Tests
 {
@@ -484,7 +487,7 @@ namespace Colloid.UitkFontFix.Tests
         }
 
         [Test]
-        public void LazyPages_AreBornUnflagged_AndTheGuardTickStampsThem()
+        public void LazyPages_AreProtected_AfterOneGuardTick()
         {
             UnityEngine.TextCore.Text.FontAsset asset = FontFix.CjkUiFontAsset;
             LogAssert.ignoreFailingMessages = true;
@@ -504,6 +507,7 @@ namespace Colloid.UitkFontFix.Tests
 
             Texture2D[] pages = asset.atlasTextures;
             bool sawUnflagged = false;
+            bool sawFlagged = false;
             for (int i = 1; i < used; i++)
             {
                 Assert.IsNotNull(pages[i], "page " + i + " must be alive");
@@ -511,10 +515,19 @@ namespace Colloid.UitkFontFix.Tests
                 {
                     sawUnflagged = true;
                 }
+                else
+                {
+                    sawFlagged = true;
+                }
             }
-            Assert.IsTrue(sawUnflagged,
-                "TextCore creates later pages unflagged; if this ever stops"
-                + " holding, the guard tick is no longer needed");
+#if UNITY_6000_0_OR_NEWER
+            Assert.IsTrue(sawFlagged && !sawUnflagged,
+                "Unity 6 copies the first page's flags to later pages");
+#else
+            Assert.IsTrue(sawUnflagged && !sawFlagged,
+                "2022.3 creates later pages unflagged, which is why the"
+                + " guard tick stamps them");
+#endif
 
             FontFix.GuardTick();
 
@@ -583,6 +596,82 @@ namespace Colloid.UitkFontFix.Tests
         }
 
         // -- Helpers -----------------------------------------------------------
+
+#if UNITY_6000_3_OR_NEWER
+        private sealed class TextWindow : EditorWindow { }
+
+        private const BindingFlags AnyInstance =
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        private static object Handle(TextElement element)
+        {
+            return typeof(TextElement).GetProperty("uitkTextHandle", AnyInstance)
+                .GetValue(element);
+        }
+
+        private static bool IsTextCached(TextElement element)
+        {
+            object handle = Handle(element);
+            return (bool)handle.GetType()
+                .GetProperty("IsCachedPermanentATG", AnyInstance).GetValue(handle);
+        }
+
+        private static Label AddCachedLabel(
+            EditorWindow window, UnityEngine.TextCore.Text.FontAsset asset)
+        {
+            var label = new Label("text");
+            label.style.unityTextGenerator = TextGeneratorType.Advanced;
+            label.style.unityFontDefinition =
+                new StyleFontDefinition(FontDefinition.FromSDFFont(asset));
+            window.rootVisualElement.Add(label);
+            object handle = Handle(label);
+            handle.GetType().GetMethod("CacheTextGenerationInfo", AnyInstance)
+                .Invoke(handle, null);
+            Assert.IsTrue(IsTextCached(label), "precondition: the text is cached");
+            return label;
+        }
+
+        [Test]
+        public void CachedTextSeam_ExistsOnThisEditor()
+        {
+            Assert.IsTrue(FontShims.CanReleaseCachedText,
+                "the internal members moved: links and text fields would"
+                + " keep stale atlas coordinates after a repair");
+        }
+
+        [Test]
+        public void Repair_ReleasesCachedText_OnTheNextTick_ForTheRepairedAssetOnly()
+        {
+            UnityEngine.TextCore.Text.FontAsset asset = FontFix.CjkUiFontAsset;
+            UnityEngine.TextCore.Text.FontAsset other =
+                UnityEngine.TextCore.Text.FontAsset.CreateFontAsset(
+                    _family.Family, _family.BaseStyle);
+            var window = ScriptableObject.CreateInstance<TextWindow>();
+            try
+            {
+                window.ShowPopup();
+                Assert.IsNotNull(window.rootVisualElement.panel,
+                    "precondition: the window has a panel");
+                Label stale = AddCachedLabel(window, asset);
+                Label unrelated = AddCachedLabel(window, other);
+                DestroyChildren(asset);
+
+                Assert.AreSame(asset, FontFix.CjkUiFontAsset);
+                Assert.IsTrue(IsTextCached(stale),
+                    "a getter can run during a draw, so it must not release");
+
+                FontFix.GuardTick();
+
+                Assert.IsFalse(IsTextCached(stale));
+                Assert.IsTrue(IsTextCached(unrelated));
+            }
+            finally
+            {
+                window.Close();
+                Object.DestroyImmediate(other);
+            }
+        }
+#endif
 
         private static string ManyDistinctCharacters()
         {

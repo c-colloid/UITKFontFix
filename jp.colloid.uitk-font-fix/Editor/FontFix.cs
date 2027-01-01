@@ -72,6 +72,10 @@ namespace Colloid.UitkFontFix
         // applies fonts does exactly that).
         private static bool _verifying;
 
+        // Repaired assets whose elements may hold stale cached text.
+        private static readonly System.Collections.Generic.List<UnityEngine.TextCore.Text.FontAsset>
+            _staleTextAssets = new System.Collections.Generic.List<UnityEngine.TextCore.Text.FontAsset>();
+
         // CachesInvalidated bookkeeping: batch scope depth, a pending
         // raise inside an open scope, and the drain state that keeps a
         // handler-triggered invalidation from recursing forever.
@@ -582,7 +586,11 @@ namespace Colloid.UitkFontFix
                         RefreshBaseAfterFaceRepair(repaired);
                         for (int i = 0; i < repaired.Count; i++)
                         {
-                            RepaintElementsUsing(repaired[i]);
+                            RepaintElementsUsing(repaired[i], false);
+                            if (!_staleTextAssets.Contains(repaired[i]))
+                            {
+                                _staleTextAssets.Add(repaired[i]);
+                            }
                         }
                     }
                 }
@@ -645,7 +653,7 @@ namespace Colloid.UitkFontFix
         }
 
         /// <summary>
-        /// Editor-update guard. Two jobs: (1) every tick, stamp atlas
+        /// Editor-update guard. Three jobs: (1) every tick, stamp atlas
         /// pages TextCore added since the last stamp -- they are born
         /// unflagged during rendering, and the next scene load would
         /// destroy them; a consumer that applied the font once never
@@ -653,7 +661,11 @@ namespace Colloid.UitkFontFix
         /// event fires between the page add and the load. (2) At a low
         /// rate, verify liveness, so damage from a path without a
         /// dedicated hook (the scene events and Play Mode have theirs)
-        /// is still repaired within a fraction of a second.
+        /// is still repaired within a fraction of a second. (3) After a
+        /// repair, release the text the advanced generator cached with
+        /// the old atlas coordinates. A repair can run from a getter
+        /// called while a panel draws, where releasing native text is
+        /// not safe; an editor update never overlaps a draw.
         /// </summary>
         internal static void GuardTick()
         {
@@ -670,6 +682,8 @@ namespace Colloid.UitkFontFix
                     FontAssetLifecycle.StampNewPages(entry.Value);
                 }
 
+                ReleaseStaleText();
+
                 double now = EditorApplication.timeSinceStartup;
                 if (now < _nextLivenessCheck)
                 {
@@ -679,12 +693,31 @@ namespace Colloid.UitkFontFix
                 if (AnyOwnedNeedsAttention())
                 {
                     VerifyOwned();
+                    ReleaseStaleText();
                 }
             }
             catch (System.Exception)
             {
                 // An editor callback must never surface an exception
                 // from this package.
+            }
+        }
+
+        private static void ReleaseStaleText()
+        {
+            if (_staleTextAssets.Count == 0)
+            {
+                return;
+            }
+            UnityEngine.TextCore.Text.FontAsset[] assets = _staleTextAssets.ToArray();
+            _staleTextAssets.Clear();
+            if (!FontShims.CanReleaseCachedText)
+            {
+                return;
+            }
+            for (int i = 0; i < assets.Length; i++)
+            {
+                RepaintElementsUsing(assets[i], true);
             }
         }
 
@@ -720,8 +753,11 @@ namespace Colloid.UitkFontFix
         /// resolvedStyle carries the computed value, so elements that
         /// inherit the definition from an ApplyCjkUi root are covered.
         /// Repairs are rare; walking every window is affordable.
+        /// With releaseCachedText, only elements whose cached text was
+        /// actually released are repainted.
         /// </summary>
-        private static void RepaintElementsUsing(UnityEngine.TextCore.Text.FontAsset asset)
+        private static void RepaintElementsUsing(
+            UnityEngine.TextCore.Text.FontAsset asset, bool releaseCachedText)
         {
             if (asset == null)
             {
@@ -752,7 +788,10 @@ namespace Colloid.UitkFontFix
                         if (ReferenceEquals(
                             element.resolvedStyle.unityFontDefinition.fontAsset, asset))
                         {
-                            element.MarkDirtyRepaint();
+                            if (!releaseCachedText || FontShims.ReleaseCachedText(element))
+                            {
+                                element.MarkDirtyRepaint();
+                            }
                         }
                     });
                 }

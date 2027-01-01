@@ -61,6 +61,7 @@ jobs:
             --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD"
 
       - name: Package EditMode tests
+        id: tests
         continue-on-error: true
         run: |
           timeout 1500 /opt/unity/Editor/Unity -batchmode -nographics \
@@ -70,6 +71,7 @@ jobs:
             -logFile "$GITHUB_WORKSPACE/out/tests.log"
 
       - name: Probe with a display
+        id: draw
         continue-on-error: true
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -108,3 +110,7 @@ jobs:
         with:
           name: probe-${{ matrix.unity }}
           path: out
+
+      - name: Fail when either run failed
+        if: steps.tests.outcome != 'success' || steps.draw.outcome != 'success'
+        run: exit 1
