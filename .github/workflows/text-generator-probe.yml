@@ -76,7 +76,7 @@ jobs:
         run: |
           export PROBE_OUT="$GITHUB_WORKSPACE/out/probe"
           timeout 900 xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX" \
-            /opt/unity/Editor/Unity -force-glcore \
+            /opt/unity/Editor/Unity -batchmode -force-glcore \
             -projectPath ci/TestProject -runTests -testPlatform EditMode \
             -assemblyNames Colloid.UitkFontFix.Probes \
             -testResults "$GITHUB_WORKSPACE/out/probe.xml" \

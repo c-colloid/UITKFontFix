@@ -142,8 +142,33 @@ namespace Colloid.UitkFontFix.Probes
         {
             for (int i = 0; i < n; i++)
             {
-                if (window != null) { window.Repaint(); }
+                if (window != null)
+                {
+                    window.Repaint();
+                    RepaintNow(window);
+                }
                 yield return null;
+            }
+        }
+
+        // Batch mode does not pump window repaints on its own.
+        private static void RepaintNow(EditorWindow window)
+        {
+            object view = typeof(EditorWindow).GetField("m_Parent", Any).GetValue(window);
+            if (view == null)
+            {
+                Say("  WARNING window has no host view");
+                return;
+            }
+            for (Type t = view.GetType(); t != null; t = t.BaseType)
+            {
+                MethodInfo m = t.GetMethod("RepaintImmediately",
+                    Any | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+                if (m != null)
+                {
+                    m.Invoke(view, null);
+                    return;
+                }
             }
         }
 
