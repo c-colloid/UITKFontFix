@@ -406,8 +406,6 @@ namespace Colloid.UitkFontFix.Tests
             Assert.GreaterOrEqual(calls, 1);
         }
 
-        // -- Helpers -----------------------------------------------------------
-
         // -- Scene loads and lazily added pages --------------------------------
 
         [Test]
@@ -431,6 +429,58 @@ namespace Colloid.UitkFontFix.Tests
                 "the replaced material must be destroyed, not leaked");
             Assert.AreSame(asset.atlasTextures[0], asset.material.mainTexture,
                 "the new material must point at the live page 0");
+        }
+
+        [Test]
+        public void BoldOnlyRepair_ReplacesTheBaseMaterial_AndKeepsTheBaseAtlas()
+        {
+            UnityEngine.TextCore.Text.FontAsset asset = FontFix.CjkUiFontAsset;
+            UnityEngine.TextCore.Text.FontAsset bold =
+                FontFix.GetCjkUiFontAsset(_family.BoldStyle);
+            if (bold == null || !FontAssetLifecycle.ReferencesTypeface(asset, bold))
+            {
+                Assert.Ignore("no real Bold face is wired on this machine");
+            }
+            Material baseMaterial = asset.material;
+            Texture2D basePage = asset.atlasTextures[0];
+            Object.DestroyImmediate(bold.atlasTextures[0]);
+
+            Assert.AreSame(asset, FontFix.CjkUiFontAsset);
+
+            Assert.IsTrue(FontAssetLifecycle.IsUsable(bold));
+            Assert.AreNotSame(baseMaterial, asset.material,
+                "bold elements are keyed by the BASE asset and material:"
+                + " unless that changes, UI Toolkit keeps a cached mesh"
+                + " that points at the dead Bold page");
+            Assert.IsTrue(baseMaterial == null,
+                "the replaced material must be destroyed, not leaked");
+            Assert.AreSame(basePage, asset.atlasTextures[0],
+                "the base was healthy: its atlas must not be reset");
+            Assert.AreSame(basePage, asset.material.mainTexture);
+            Assert.AreEqual(HideFlags.DontSave,
+                asset.material.hideFlags & HideFlags.DontSave);
+            StringAssert.Contains(FontFix.CreatedObjectNameTag, asset.material.name);
+        }
+
+        [Test]
+        public void UnwiredFaceRepair_LeavesTheBaseMaterialAlone()
+        {
+            FontFixSettings.CjkUiBoldStyleName = "";
+            UnityEngine.TextCore.Text.FontAsset asset = FontFix.CjkUiFontAsset;
+            UnityEngine.TextCore.Text.FontAsset bold =
+                FontFix.GetCjkUiFontAsset(_family.BoldStyle);
+            if (bold == null)
+            {
+                Assert.Ignore("this family has no separate Bold face");
+            }
+            Material baseMaterial = asset.material;
+            DestroyChildren(bold);
+
+            Assert.AreSame(asset, FontFix.CjkUiFontAsset);
+
+            Assert.IsTrue(FontAssetLifecycle.IsUsable(bold));
+            Assert.AreSame(baseMaterial, asset.material,
+                "no base element can draw an unwired face");
         }
 
         [Test]
@@ -531,6 +581,8 @@ namespace Colloid.UitkFontFix.Tests
             Assert.IsTrue(FontAssetLifecycle.IsUsable(asset));
             Assert.AreSame(asset, FontFix.CjkUiFontAsset);
         }
+
+        // -- Helpers -----------------------------------------------------------
 
         private static string ManyDistinctCharacters()
         {

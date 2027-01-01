@@ -579,6 +579,7 @@ namespace Colloid.UitkFontFix
                     StampOwned();
                     if (repaired != null)
                     {
+                        RefreshBaseAfterFaceRepair(repaired);
                         for (int i = 0; i < repaired.Count; i++)
                         {
                             RepaintElementsUsing(repaired[i]);
@@ -594,6 +595,36 @@ namespace Colloid.UitkFontFix
             finally
             {
                 _verifying = false;
+            }
+        }
+
+        /// <summary>
+        /// Bold text inside an ApplyCjkUi root is drawn with the wired
+        /// Bold face, but the element only knows the BASE asset. When
+        /// the Bold face was repaired and the base was healthy, nothing
+        /// those elements are keyed by has changed: they would keep a
+        /// cached mesh that points at the dead Bold page, and the
+        /// repaint walk would not find them either. Refreshing the base
+        /// material and adding the base to the walk covers both.
+        /// </summary>
+        private static void RefreshBaseAfterFaceRepair(
+            System.Collections.Generic.List<UnityEngine.TextCore.Text.FontAsset> repaired)
+        {
+            if (repaired.Contains(_cjkUiAsset))
+            {
+                return;
+            }
+            for (int i = 0; i < repaired.Count; i++)
+            {
+                if (!FontAssetLifecycle.ReferencesTypeface(_cjkUiAsset, repaired[i]))
+                {
+                    continue;
+                }
+                if (FontAssetLifecycle.RefreshMaterial(_cjkUiAsset))
+                {
+                    repaired.Add(_cjkUiAsset);
+                }
+                return;
             }
         }
 
@@ -849,6 +880,7 @@ namespace Colloid.UitkFontFix
                 // must not escape both the caches and destruction.
                 if (asset != null)
                 {
+                    FontAssetLifecycle.Forget(asset);
                     Object.DestroyImmediate(asset);
                 }
                 return null;

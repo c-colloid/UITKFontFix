@@ -21,10 +21,10 @@ jobs:
       LICENSING_CLIENT: /opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Cache Library
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ci/TestProject/Library
           key: Library-2022.3.22f1-${{ hashFiles('jp.colloid.uitk-font-fix/**/*.asmdef', 'ci/TestProject/Packages/manifest.json') }}
@@ -68,7 +68,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: test-results
@@ -82,7 +82,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # VPM リスティング(c-colloid/vpm)の収集規約に合わせ、リリースには
       # package.json と {name}-{version}.zip(パッケージ内容がルートの VPM 形式)を添付する。

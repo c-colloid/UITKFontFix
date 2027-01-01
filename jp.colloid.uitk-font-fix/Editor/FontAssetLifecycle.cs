@@ -56,16 +56,42 @@ namespace Colloid.UitkFontFix
             internal float WeightBold;
         }
 
-        // Keyed by instance id: GetInstanceID returns a cached managed
-        // field and stays valid (and callable) after destruction.
-        private static readonly Dictionary<int, MaterialTemplate> _templates =
-            new Dictionary<int, MaterialTemplate>();
+        // Keyed by managed reference identity, which stays valid after
+        // the native object is destroyed. Deliberately not keyed by
+        // GetInstanceID: Unity 6000.4 deprecates it and 6000.5 turns it
+        // into a compile error, while its replacement does not exist on
+        // 2022.3. Forget drops the entry, so nothing is kept alive past
+        // the package's own ownership.
+        private static readonly Dictionary<UnityEngine.TextCore.Text.FontAsset, MaterialTemplate> _templates =
+            new Dictionary<UnityEngine.TextCore.Text.FontAsset, MaterialTemplate>(
+                ReferenceComparer.Instance);
 
-        // Used-page count at the last stamp, keyed by instance id. Lets
+        // Used-page count at the last stamp, keyed the same way. Lets
         // the per-tick guard skip every asset whose atlas did not grow
         // with one dictionary lookup and no native call.
-        private static readonly Dictionary<int, int> _stampedPageCounts =
-            new Dictionary<int, int>();
+        private static readonly Dictionary<UnityEngine.TextCore.Text.FontAsset, int> _stampedPageCounts =
+            new Dictionary<UnityEngine.TextCore.Text.FontAsset, int>(
+                ReferenceComparer.Instance);
+
+        // Bypasses UnityEngine.Object equality and hashing, whose
+        // definition (instance id, then entity id) varies by version.
+        private sealed class ReferenceComparer
+            : IEqualityComparer<UnityEngine.TextCore.Text.FontAsset>
+        {
+            internal static readonly ReferenceComparer Instance = new ReferenceComparer();
+
+            public bool Equals(
+                UnityEngine.TextCore.Text.FontAsset x,
+                UnityEngine.TextCore.Text.FontAsset y)
+            {
+                return ReferenceEquals(x, y);
+            }
+
+            public int GetHashCode(UnityEngine.TextCore.Text.FontAsset obj)
+            {
+                return System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+            }
+        }
 
         // A repair loads a system font face synchronously (through
         // ClearFontAssetData). FontEngine's current face is process
@@ -97,8 +123,8 @@ namespace Colloid.UitkFontFix
             }
             try
             {
-                _templates.Remove(asset.GetInstanceID());
-                _stampedPageCounts.Remove(asset.GetInstanceID());
+                _templates.Remove(asset);
+                _stampedPageCounts.Remove(asset);
             }
             catch (System.Exception)
             {
@@ -204,7 +230,7 @@ namespace Colloid.UitkFontFix
                         pages[i].hideFlags = TransientChildFlags;
                     }
                 }
-                _stampedPageCounts[asset.GetInstanceID()] = used;
+                _stampedPageCounts[asset] = used;
             }
             catch (System.Exception)
             {
@@ -235,7 +261,7 @@ namespace Colloid.UitkFontFix
             {
                 int used = FontShims.GetUsedAtlasPageCount(asset);
                 int last;
-                if (_stampedPageCounts.TryGetValue(asset.GetInstanceID(), out last)
+                if (_stampedPageCounts.TryGetValue(asset, out last)
                     && last >= used)
                 {
                     return false;
@@ -345,6 +371,75 @@ namespace Colloid.UitkFontFix
             }
         }
 
+        /// <summary>
+        /// True when any weight-table slot of the asset points at the
+        /// given face, i.e. text drawn with the asset can carry glyphs
+        /// of that face.
+        /// </summary>
+        internal static bool ReferencesTypeface(
+            UnityEngine.TextCore.Text.FontAsset asset,
+            UnityEngine.TextCore.Text.FontAsset face)
+        {
+            if (ReferenceEquals(asset, null) || asset == null
+                || ReferenceEquals(face, null))
+            {
+                return false;
+            }
+            try
+            {
+                UnityEngine.TextCore.Text.FontWeightPair[] table = asset.fontWeightTable;
+                if (table == null)
+                {
+                    return false;
+                }
+                for (int i = 0; i < table.Length; i++)
+                {
+                    if (ReferenceEquals(table[i].regularTypeface, face)
+                        || ReferenceEquals(table[i].italicTypeface, face))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Swaps the material of a HEALTHY asset for an identical copy.
+        /// The only purpose is to change UI Toolkit's generation-settings
+        /// hash: that hash covers the element's own font asset and its
+        /// material but not the faces in its weight table, so repairing
+        /// a wired Bold face is invisible to elements that draw bold text
+        /// through the base asset. Glyph and atlas data are kept, unlike
+        /// in TryRepair. Returns false when nothing was changed.
+        /// </summary>
+        internal static bool RefreshMaterial(UnityEngine.TextCore.Text.FontAsset asset)
+        {
+            if (_repairing || !IsUsable(asset))
+            {
+                return false;
+            }
+            try
+            {
+                Material previous = FontShims.GetMaterial(asset);
+                var material = new Material(previous);
+                material.name = previous.name;
+                material.hideFlags = TransientChildFlags;
+                FontShims.SetMaterial(asset, material);
+                // Installed first, destroyed second, as in TryRepair.
+                Object.DestroyImmediate(previous);
+                return true;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        }
+
         // -- Internals ---------------------------------------------------------
 
         private static bool TryReplaceMaterial(
@@ -358,7 +453,7 @@ namespace Colloid.UitkFontFix
                 CaptureMaterialTemplate(asset);
             }
             MaterialTemplate template;
-            if (!_templates.TryGetValue(asset.GetInstanceID(), out template)
+            if (!_templates.TryGetValue(asset, out template)
                 || template.Shader == null)
             {
                 return false;
@@ -402,7 +497,7 @@ namespace Colloid.UitkFontFix
                 template.TextureHeight = ReadFloat(material, FontShims.TextureHeightId);
                 template.WeightNormal = ReadFloat(material, FontShims.WeightNormalId);
                 template.WeightBold = ReadFloat(material, FontShims.WeightBoldId);
-                _templates[asset.GetInstanceID()] = template;
+                _templates[asset] = template;
             }
             catch (System.Exception)
             {
